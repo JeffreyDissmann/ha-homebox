@@ -32,6 +32,7 @@ from homeassistant.helpers import (
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
+    HomeBoxAccessConfigurationError,
     HomeBoxApiClient,
     HomeBoxApiError,
     HomeBoxAuthenticationError,
@@ -44,6 +45,8 @@ from .api import (
 )
 from .const import (
     CONF_AREA,
+    CONF_CF_ACCESS_CLIENT_ID,
+    CONF_CF_ACCESS_CLIENT_SECRET,
     CONF_HA_DEVICE_ID,
     CONF_HB_ITEM_DESCRIPTION,
     CONF_HB_ITEM_IMAGE_URL,
@@ -67,6 +70,13 @@ _MANUAL_HA_DEVICE_SELECTION = "__manual__"
 _MAX_SUGGESTED_HA_DEVICES = 3
 CONF_HA_DEVICE_IDS = "ha_device_ids"
 
+ACCESS_SCHEMA = {
+    vol.Optional(CONF_CF_ACCESS_CLIENT_ID): str,
+    vol.Optional(CONF_CF_ACCESS_CLIENT_SECRET): selector.TextSelector(
+        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+    ),
+}
+
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): str,
@@ -74,6 +84,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
         vol.Required(CONF_PASSWORD): str,
         vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
         vol.Optional(CONF_AREA): selector.AreaSelector(),
+        **ACCESS_SCHEMA,
     }
 )
 
@@ -105,7 +116,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
 
     Data has the keys from STEP_USER_DATA_SCHEMA with values provided by the user.
     """
-    api = HomeBoxApiClient(data[CONF_HOST], async_get_clientsession(hass))
+    api = HomeBoxApiClient.from_config(data, async_get_clientsession(hass))
 
     try:
         await api.async_authenticate(data[CONF_USERNAME], data[CONF_PASSWORD])
@@ -140,6 +151,24 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         """Get the options flow for this handler."""
         return HomeBoxOptionsFlow(config_entry)
 
+    async def _async_validate_connection(
+        self, data: dict[str, Any], errors: dict[str, str]
+    ) -> dict[str, Any] | None:
+        """Validate credentials and report the same errors in either flow."""
+        try:
+            return await validate_input(self.hass, data)
+        except HomeBoxAccessConfigurationError as err:
+            errors["base"] = str(err)
+        except CannotConnect:
+            errors["base"] = "cannot_connect"
+        except InvalidAuth as err:
+            errors["base"] = "invalid_auth_homebox"
+            self._auth_error_detail = err.detail
+        except Exception:
+            _LOGGER.exception("Unexpected exception")
+            errors["base"] = "unknown"
+        return None
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -148,18 +177,9 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         suggested_values: dict[str, Any] = {}
         if user_input is not None:
             normalized_host = normalize_homebox_host(user_input[CONF_HOST])
-            try:
-                user_input[CONF_HOST] = normalized_host
-                info = await validate_input(self.hass, user_input)
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except InvalidAuth as err:
-                errors["base"] = "invalid_auth_homebox"
-                self._auth_error_detail = err.detail
-            except Exception:
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
-            else:
+            user_input[CONF_HOST] = normalized_host
+            info = await self._async_validate_connection(user_input, errors)
+            if info is not None:
                 await self.async_set_unique_id(normalized_host)
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title=info["title"], data=user_input)
@@ -175,6 +195,28 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(
                 STEP_USER_DATA_SCHEMA, suggested_values
             ),
+            errors=errors,
+            description_placeholders={"auth_error_detail": self._auth_error_detail},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Update the proxy credentials on the existing entry."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {
+                **entry.data,
+                CONF_CF_ACCESS_CLIENT_ID: user_input.get(CONF_CF_ACCESS_CLIENT_ID, ""),
+                CONF_CF_ACCESS_CLIENT_SECRET: user_input.get(CONF_CF_ACCESS_CLIENT_SECRET, ""),
+            }
+            if await self._async_validate_connection(data, errors) is not None:
+                return self.async_update_reload_and_abort(entry, data=data)
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(ACCESS_SCHEMA),
             errors=errors,
             description_placeholders={"auth_error_detail": self._auth_error_detail},
         )

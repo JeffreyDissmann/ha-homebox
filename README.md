@@ -69,6 +69,14 @@ During setup, provide:
 - Integration display name (default: `HomeBox`)
 - Optional Home Assistant area
 
+### Cloudflare Access
+
+If your HomeBox HTTPS URL is protected by Cloudflare Access, add a Service Auth
+policy for a service token. Enter its client ID and secret in addition to your
+HomeBox email and password. To add or rotate a token for an existing entry,
+select **Reconfigure** in Home Assistant and enter both values. Leave both
+fields blank to remove the token.
+
 ## Entity Model
 
 Primary HomeBox device:

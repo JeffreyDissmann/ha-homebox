@@ -15,6 +15,8 @@
       "no_unlinked_hb_items": "No unlinked HomeBox items with the Home Assistant tag were found."
     },
     "error": {
+      "access_credentials_required": "Enter both the Cloudflare Access client ID and secret.",
+      "access_requires_https": "Cloudflare Access credentials require an HTTPS URL.",
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth_homebox": "Login failed. Verify the HomeBox URL and port (often :7745 or Docker-mapped :3100), and confirm the email address/password are correct for HomeBox local login.",
       "create_hb_item_failed": "Failed to create and link the HomeBox item. Check logs and try again.",
@@ -29,6 +31,8 @@
     "step": {
       "user": {
         "data": {
+          "cf_access_client_id": "Cloudflare Access Client ID",
+          "cf_access_client_secret": "Cloudflare Access Client Secret",
           "area": "Room",
           "host": "[%key:common::config_flow::data::host%]",
           "name": "[%key:common::config_flow::data::name%]",
@@ -42,6 +46,14 @@
           "name": "Device name shown in Home Assistant (default: HomeBox)",
           "password": "Password of your HomeBox account",
           "username": "Email address of your HomeBox account"
+        }
+      },
+      "reconfigure": {
+        "title": "Update Cloudflare Access",
+        "description": "Enter a new client ID and secret. Leave both fields blank to remove Cloudflare Access credentials. Login details: {auth_error_detail}",
+        "data": {
+          "cf_access_client_id": "Cloudflare Access Client ID",
+          "cf_access_client_secret": "Cloudflare Access Client Secret"
         }
       },
       "link_discovered_hb_item": {
