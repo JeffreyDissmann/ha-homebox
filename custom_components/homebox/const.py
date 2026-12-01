@@ -4,6 +4,8 @@ from datetime import timedelta
 
 DOMAIN = "homebox"
 CONF_AREA = "area"
+CONF_CF_ACCESS_CLIENT_ID = "cf_access_client_id"
+CONF_CF_ACCESS_CLIENT_SECRET = "cf_access_client_secret"
 DEFAULT_NAME = "HomeBox"
 CONF_LINKS = "links"
 CONF_BATTERY_MAINTENANCE = "battery_maintenance"

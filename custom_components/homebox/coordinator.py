@@ -66,8 +66,8 @@ class HomeBoxDataUpdateCoordinator(DataUpdateCoordinator[HomeBoxStatistics]):
             update_interval=DEFAULT_POLL_INTERVAL,
         )
         self.api = api
-        self._username = entry.data[CONF_USERNAME]
-        self._password = entry.data[CONF_PASSWORD]
+        self._username = entry.data.get(CONF_USERNAME, "")
+        self._password = entry.data.get(CONF_PASSWORD, "")
 
     async def _async_update_data(self) -> HomeBoxStatistics:
         """Fetch HomeBox statistics."""
@@ -75,7 +75,10 @@ class HomeBoxDataUpdateCoordinator(DataUpdateCoordinator[HomeBoxStatistics]):
             if not self.api.is_authenticated:
                 await self.api.async_authenticate(self._username, self._password)
             return await self._async_fetch_statistics_and_links()
-        except HomeBoxAuthenticationError:
+        except HomeBoxAuthenticationError as err:
+            if self.api.uses_api_key:
+                detail = str(err) or "Check the HomeBox API key."
+                raise UpdateFailed(f"HomeBox authentication failed: {detail}") from err
             try:
                 await self.api.async_authenticate(self._username, self._password)
                 return await self._async_fetch_statistics_and_links()

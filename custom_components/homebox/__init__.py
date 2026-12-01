@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_HOST, Platform
+from homeassistant.const import Platform
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -54,7 +54,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeBoxConfigEntry) -> b
             },
         )
 
-    api = HomeBoxApiClient(entry.data[CONF_HOST], async_get_clientsession(hass))
+    api = HomeBoxApiClient.from_config(entry.data, async_get_clientsession(hass))
     coordinator = HomeBoxDataUpdateCoordinator(hass, api, entry)
 
     await coordinator.async_config_entry_first_refresh()

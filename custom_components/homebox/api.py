@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from http import HTTPStatus
 import mimetypes
 from pathlib import PurePosixPath
@@ -10,9 +12,15 @@ from typing import Any
 from aiohttp import ClientError, ClientResponse, ClientSession, FormData
 from yarl import URL
 
+from homeassistant.const import CONF_API_KEY, CONF_HOST
 from homeassistant.util.network import normalize_url
 
-from .const import API_BASE_PATH, LINK_TAG_NAME
+from .const import (
+    API_BASE_PATH,
+    CONF_CF_ACCESS_CLIENT_ID,
+    CONF_CF_ACCESS_CLIENT_SECRET,
+    LINK_TAG_NAME,
+)
 from .item_fields import (
     build_item_update_payload,
     extract_item_fields,
@@ -33,6 +41,10 @@ def normalize_homebox_host(host: str) -> str:
 
 class HomeBoxApiError(Exception):
     """Base HomeBox API error."""
+
+
+class HomeBoxAccessConfigurationError(HomeBoxApiError):
+    """Cloudflare Access credentials are incomplete or lack HTTPS."""
 
 
 class HomeBoxAuthenticationError(HomeBoxApiError):
@@ -62,18 +74,86 @@ class HomeBoxImageContentTypeError(HomeBoxApiError):
 class HomeBoxApiClient:
     """Client for HomeBox API."""
 
-    def __init__(self, host: str, session: ClientSession) -> None:
+    def __init__(
+        self,
+        host: str,
+        session: ClientSession,
+        *,
+        api_key: str = "",
+        access_client_id: str = "",
+        access_client_secret: str = "",
+    ) -> None:
         """Initialize the HomeBox API client."""
         self._host = normalize_homebox_host(host)
         self._api_url = URL(self._host).join(URL(API_BASE_PATH + "/"))
         self._session = session
+        self._access_headers: dict[str, str] = {}
+        access_client_id = access_client_id.strip()
+        access_client_secret = access_client_secret.strip()
+        if bool(access_client_id) != bool(access_client_secret):
+            raise HomeBoxAccessConfigurationError("access_credentials_required")
+        if access_client_id:
+            if self._api_url.scheme != "https":
+                raise HomeBoxAccessConfigurationError("access_requires_https")
+            self._access_headers = {
+                "CF-Access-Client-Id": access_client_id,
+                "CF-Access-Client-Secret": access_client_secret,
+            }
+        self._api_key = self._normalize_token(api_key)
         self._token: str | None = None
         self._location_entity_type_id: str | None = None
 
+    @classmethod
+    def from_config(
+        cls, data: Mapping[str, Any], session: ClientSession
+    ) -> HomeBoxApiClient:
+        """Create a client from config flow or config entry data."""
+        return cls(
+            data[CONF_HOST],
+            session,
+            api_key=data.get(CONF_API_KEY, ""),
+            access_client_id=data.get(CONF_CF_ACCESS_CLIENT_ID, ""),
+            access_client_secret=data.get(CONF_CF_ACCESS_CLIENT_SECRET, ""),
+        )
+
+    @asynccontextmanager
+    async def _request_homebox(
+        self,
+        method: str,
+        url: URL,
+        *,
+        headers: dict[str, str] | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[ClientResponse]:
+        """Send HomeBox credentials only to the configured origin."""
+        pin_origin = bool(self._access_headers or self.uses_api_key)
+        if pin_origin and url.origin() != self._api_url.origin():
+            raise HomeBoxApiError("Request is outside the configured HomeBox origin")
+        if self._access_headers:
+            headers = {**(headers or {}), **self._access_headers}
+
+        async with self._session.request(
+            method, url, headers=headers, allow_redirects=not pin_origin, **kwargs
+        ) as response:
+            if pin_origin and 300 <= response.status < 400:
+                if self._access_headers:
+                    raise HomeBoxAuthenticationError(
+                        "HomeBox API redirected. Check the Cloudflare Access service token and policy."
+                    )
+                raise HomeBoxAuthenticationError(
+                    "HomeBox API redirected. Check the configured HomeBox URL."
+                )
+            yield response
+
+    @property
+    def uses_api_key(self) -> bool:
+        """Return whether this connection uses a static HomeBox key."""
+        return bool(self._api_key)
+
     @property
     def is_authenticated(self) -> bool:
-        """Return if the client currently has an auth token."""
-        return self._token is not None
+        """Return whether a HomeBox credential is available for requests."""
+        return self.uses_api_key or self._token is not None
 
     @staticmethod
     def _normalize_token(token: str) -> str:
@@ -85,9 +165,10 @@ class HomeBoxApiClient:
 
     def _build_auth_headers(self) -> dict[str, str]:
         """Build authenticated headers."""
-        if self._token is None:
+        token = self._api_key or self._token
+        if token is None:
             raise HomeBoxAuthenticationError
-        return {"Authorization": f"Bearer {self._token}"}
+        return {"Authorization": f"Bearer {token}"}
 
     @staticmethod
     async def _extract_error_detail(response: ClientResponse) -> str:
@@ -134,7 +215,7 @@ class HomeBoxApiClient:
         headers = self._build_auth_headers() if auth_required else None
 
         try:
-            async with self._session.request(
+            async with self._request_homebox(
                 method,
                 url,
                 headers=headers,
@@ -201,7 +282,9 @@ class HomeBoxApiClient:
         return HomeBoxItemSummary(item_id=item_id, name=name, fields=normalized_fields)
 
     async def async_authenticate(self, username: str, password: str) -> None:
-        """Authenticate with HomeBox and store bearer token."""
+        """Authenticate with HomeBox when a session token is required."""
+        if self.uses_api_key:
+            return
         payload = {
             "username": username,
             "password": password,
@@ -487,7 +570,7 @@ class HomeBoxApiClient:
         url = self._api_url.join(URL(f"v1/entities/{hb_item_id}"))
         headers = self._build_auth_headers()
         try:
-            async with self._session.delete(url, headers=headers) as response:
+            async with self._request_homebox("DELETE", url, headers=headers) as response:
                 if response.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
                     raise HomeBoxAuthenticationError
                 if response.status == HTTPStatus.NOT_FOUND:
@@ -638,7 +721,9 @@ class HomeBoxApiClient:
         form.add_field("primary", "true")
 
         try:
-            async with self._session.post(upload_url, headers=headers, data=form) as response:
+            async with self._request_homebox(
+                "POST", upload_url, headers=headers, data=form
+            ) as response:
                 if response.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
                     raise HomeBoxAuthenticationError
                 if response.status >= HTTPStatus.BAD_REQUEST:
@@ -772,7 +857,7 @@ class HomeBoxApiClient:
         url = self._api_url.join(URL(f"v1/maintenance/{maintenance_id}"))
         headers = self._build_auth_headers()
         try:
-            async with self._session.delete(url, headers=headers) as response:
+            async with self._request_homebox("DELETE", url, headers=headers) as response:
                 if response.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
                     raise HomeBoxAuthenticationError
                 if response.status >= HTTPStatus.BAD_REQUEST:

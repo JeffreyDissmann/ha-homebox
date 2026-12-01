@@ -33,7 +33,7 @@ A custom Home Assistant integration that connects to [HomeBox](https://github.co
 
 - Home Assistant version `2024.1.0` or newer
 - A reachable HomeBox instance
-- HomeBox user credentials
+- A HomeBox API key (HomeBox v0.26.0+) or local login credentials
 
 Common HomeBox endpoints:
 
@@ -64,10 +64,18 @@ Quick action:
 During setup, provide:
 
 - HomeBox host URL
-- HomeBox username
-- HomeBox password
+- HomeBox API key from **Profile → API Keys**, or a HomeBox email and password
 - Integration display name (default: `HomeBox`)
 - Optional Home Assistant area
+
+### Cloudflare Access
+
+If your HomeBox HTTPS URL is protected by Cloudflare Access, add a Service Auth
+policy for a service token. Enter its client ID and secret alongside your
+HomeBox API key or local login credentials. To change credentials for an
+existing entry, select **Reconfigure** in Home Assistant. Leave the HomeBox
+fields blank to keep the saved HomeBox credentials. Enter both Cloudflare
+fields to use Access, or leave both blank to remove its service token.
 
 ## Entity Model
 

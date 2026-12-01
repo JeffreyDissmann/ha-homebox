@@ -15,12 +15,14 @@
             "no_unlinked_hb_items": "No unlinked HomeBox items with the Home Assistant tag were found."
         },
         "error": {
+            "access_credentials_required": "Enter both the Cloudflare Access client ID and secret.",
+            "access_requires_https": "Cloudflare Access credentials require an HTTPS URL.",
             "cannot_connect": "Failed to connect",
             "create_hb_item_failed": "Failed to create and link the HomeBox item. Check logs and try again.",
             "image_download_failed": "Failed to download the image URL.",
             "image_not_image": "The image URL did not return an image content type.",
             "image_too_large": "The image is too large (maximum 10 MB).",
-            "invalid_auth_homebox": "Login failed. Verify the HomeBox URL and port (often :7745 or Docker-mapped :3100), and confirm the email address/password are correct for HomeBox local login.",
+            "invalid_auth_homebox": "Authentication failed. Check the HomeBox credentials and, if configured, the Cloudflare Access service token.",
             "invalid_image_url": "Image URL must be a valid http(s) URL.",
             "link_conflict": "Cannot create link because this Home Assistant device or HomeBox item is already linked.",
             "unlink_conflict": "Cannot remove link because the selected link no longer matches.",
@@ -29,19 +31,33 @@
         "step": {
             "user": {
                 "data": {
+                    "api_key": "HomeBox API key",
+                    "cf_access_client_id": "Cloudflare Access Client ID",
+                    "cf_access_client_secret": "Cloudflare Access Client Secret",
                     "area": "Room",
                     "host": "Host",
                     "name": "Name",
                     "password": "Password",
                     "username": "Email address"
                 },
-                "description": "If login fails, HomeBox returned: {auth_error_detail}",
+                "description": "Use a HomeBox API key or an email address and password. Authentication details: {auth_error_detail}",
                 "data_description": {
                     "area": "Select an existing Home Assistant room to suggest for the HomeBox device",
                     "host": "URL or hostname of your HomeBox instance. Common ports are 7745 (default) or 3100 (common Docker mapping), for example: http://homebox.local:3100",
                     "name": "Device name shown in Home Assistant (default: HomeBox)",
                     "password": "Password of your HomeBox account",
                     "username": "Email address of your HomeBox account"
+                }
+            },
+            "reconfigure": {
+                "title": "Update Cloudflare Access",
+                "description": "Enter a HomeBox API key or an email address and password. Leave these fields blank to keep the saved HomeBox credentials. Enter both Cloudflare Access fields if required. Authentication details: {auth_error_detail}",
+                "data": {
+                    "api_key": "HomeBox API key",
+                    "username": "Email address",
+                    "password": "HomeBox password",
+                    "cf_access_client_id": "Cloudflare Access Client ID",
+                    "cf_access_client_secret": "Cloudflare Access Client Secret"
                 }
             },
             "link_discovered_hb_item": {
