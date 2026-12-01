@@ -18,7 +18,7 @@
       "access_credentials_required": "Enter both the Cloudflare Access client ID and secret.",
       "access_requires_https": "Cloudflare Access credentials require an HTTPS URL.",
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-      "invalid_auth_homebox": "Login failed. Verify the HomeBox URL and port (often :7745 or Docker-mapped :3100), and confirm the email address/password are correct for HomeBox local login.",
+      "invalid_auth_homebox": "Authentication failed. Check the HomeBox credentials and, if configured, the Cloudflare Access service token.",
       "create_hb_item_failed": "Failed to create and link the HomeBox item. Check logs and try again.",
       "image_download_failed": "Failed to download the image URL.",
       "image_not_image": "The image URL did not return an image content type.",
@@ -31,6 +31,7 @@
     "step": {
       "user": {
         "data": {
+          "api_key": "HomeBox API key",
           "cf_access_client_id": "Cloudflare Access Client ID",
           "cf_access_client_secret": "Cloudflare Access Client Secret",
           "area": "Room",
@@ -39,7 +40,7 @@
           "password": "[%key:common::config_flow::data::password%]",
           "username": "Email address"
         },
-        "description": "If login fails, HomeBox returned: {auth_error_detail}",
+        "description": "Use a HomeBox API key or an email address and password. Authentication details: {auth_error_detail}",
         "data_description": {
           "area": "Select an existing Home Assistant room to suggest for the HomeBox device",
           "host": "URL or hostname of your HomeBox instance. Common ports are 7745 (default) or 3100 (common Docker mapping), for example: http://homebox.local:3100",
@@ -50,8 +51,11 @@
       },
       "reconfigure": {
         "title": "Update Cloudflare Access",
-        "description": "Enter a new client ID and secret. Leave both fields blank to remove Cloudflare Access credentials. Login details: {auth_error_detail}",
+        "description": "Enter a HomeBox API key or an email address and password. Leave these fields blank to keep the saved HomeBox credentials. Enter both Cloudflare Access fields if required. Authentication details: {auth_error_detail}",
         "data": {
+          "api_key": "HomeBox API key",
+          "username": "Email address",
+          "password": "HomeBox password",
           "cf_access_client_id": "Cloudflare Access Client ID",
           "cf_access_client_secret": "Cloudflare Access Client Secret"
         }

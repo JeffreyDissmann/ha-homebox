@@ -20,7 +20,13 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithConfigEntry,
 )
-from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import (
+    CONF_API_KEY,
+    CONF_HOST,
+    CONF_NAME,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -70,21 +76,23 @@ _MANUAL_HA_DEVICE_SELECTION = "__manual__"
 _MAX_SUGGESTED_HA_DEVICES = 3
 CONF_HA_DEVICE_IDS = "ha_device_ids"
 
-ACCESS_SCHEMA = {
+PASSWORD_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+CREDENTIALS_SCHEMA = {
+    vol.Optional(CONF_API_KEY): PASSWORD_SELECTOR,
+    vol.Optional(CONF_USERNAME): str,
+    vol.Optional(CONF_PASSWORD): PASSWORD_SELECTOR,
     vol.Optional(CONF_CF_ACCESS_CLIENT_ID): str,
-    vol.Optional(CONF_CF_ACCESS_CLIENT_SECRET): selector.TextSelector(
-        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-    ),
+    vol.Optional(CONF_CF_ACCESS_CLIENT_SECRET): PASSWORD_SELECTOR,
 }
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): str,
-        vol.Required(CONF_USERNAME): str,
-        vol.Required(CONF_PASSWORD): str,
         vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
         vol.Optional(CONF_AREA): selector.AreaSelector(),
-        **ACCESS_SCHEMA,
+        **CREDENTIALS_SCHEMA,
     }
 )
 
@@ -111,6 +119,19 @@ class _CreateAndLinkResult:
     image_warning: str | None
 
 
+def _homebox_credential_updates(user_input: dict[str, Any]) -> dict[str, str]:
+    """Select the supplied HomeBox credentials without retaining the previous method."""
+    api_key = user_input.get(CONF_API_KEY, "").strip()
+    if api_key:
+        return {CONF_API_KEY: api_key, CONF_USERNAME: "", CONF_PASSWORD: ""}
+
+    username = user_input.get(CONF_USERNAME, "").strip()
+    password = user_input.get(CONF_PASSWORD, "")
+    if username or password:
+        return {CONF_API_KEY: "", CONF_USERNAME: username, CONF_PASSWORD: password}
+    return {}
+
+
 async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
     """Validate the user input allows us to connect.
 
@@ -119,10 +140,16 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     api = HomeBoxApiClient.from_config(data, async_get_clientsession(hass))
 
     try:
-        await api.async_authenticate(data[CONF_USERNAME], data[CONF_PASSWORD])
+        if not api.is_authenticated:
+            username = data.get(CONF_USERNAME, "")
+            password = data.get(CONF_PASSWORD, "")
+            if not username.strip() or not password:
+                raise InvalidAuth("Enter a HomeBox API key or an email address and password.")
+            await api.async_authenticate(username, password)
         await api.async_get_total_items()
     except HomeBoxAuthenticationError as err:
-        raise InvalidAuth(str(err)) from err
+        detail = str(err) or ("Check the HomeBox API key." if api.uses_api_key else "")
+        raise InvalidAuth(detail) from err
     except HomeBoxConnectionError as err:
         raise CannotConnect from err
 
@@ -178,6 +205,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             normalized_host = normalize_homebox_host(user_input[CONF_HOST])
             user_input[CONF_HOST] = normalized_host
+            user_input.update(_homebox_credential_updates(user_input))
             info = await self._async_validate_connection(user_input, errors)
             if info is not None:
                 await self.async_set_unique_id(normalized_host)
@@ -202,7 +230,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Update the proxy credentials on the existing entry."""
+        """Update credentials on the existing entry."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -211,12 +239,14 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_CF_ACCESS_CLIENT_ID: user_input.get(CONF_CF_ACCESS_CLIENT_ID, ""),
                 CONF_CF_ACCESS_CLIENT_SECRET: user_input.get(CONF_CF_ACCESS_CLIENT_SECRET, ""),
             }
+            data.update(_homebox_credential_updates(user_input))
+
             if await self._async_validate_connection(data, errors) is not None:
                 return self.async_update_reload_and_abort(entry, data=data)
 
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=vol.Schema(ACCESS_SCHEMA),
+            data_schema=vol.Schema(CREDENTIALS_SCHEMA),
             errors=errors,
             description_placeholders={"auth_error_detail": self._auth_error_detail},
         )

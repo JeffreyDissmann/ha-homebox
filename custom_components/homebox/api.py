@@ -12,7 +12,7 @@ from typing import Any
 from aiohttp import ClientError, ClientResponse, ClientSession, FormData
 from yarl import URL
 
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_API_KEY, CONF_HOST
 from homeassistant.util.network import normalize_url
 
 from .const import (
@@ -79,6 +79,7 @@ class HomeBoxApiClient:
         host: str,
         session: ClientSession,
         *,
+        api_key: str = "",
         access_client_id: str = "",
         access_client_secret: str = "",
     ) -> None:
@@ -98,6 +99,7 @@ class HomeBoxApiClient:
                 "CF-Access-Client-Id": access_client_id,
                 "CF-Access-Client-Secret": access_client_secret,
             }
+        self._api_key = self._normalize_token(api_key)
         self._token: str | None = None
         self._location_entity_type_id: str | None = None
 
@@ -109,6 +111,7 @@ class HomeBoxApiClient:
         return cls(
             data[CONF_HOST],
             session,
+            api_key=data.get(CONF_API_KEY, ""),
             access_client_id=data.get(CONF_CF_ACCESS_CLIENT_ID, ""),
             access_client_secret=data.get(CONF_CF_ACCESS_CLIENT_SECRET, ""),
         )
@@ -123,24 +126,34 @@ class HomeBoxApiClient:
         **kwargs: Any,
     ) -> AsyncIterator[ClientResponse]:
         """Send HomeBox credentials only to the configured origin."""
+        pin_origin = bool(self._access_headers or self.uses_api_key)
+        if pin_origin and url.origin() != self._api_url.origin():
+            raise HomeBoxApiError("Request is outside the configured HomeBox origin")
         if self._access_headers:
-            if url.origin() != self._api_url.origin():
-                raise HomeBoxApiError("Request is outside the configured HomeBox origin")
             headers = {**(headers or {}), **self._access_headers}
 
         async with self._session.request(
-            method, url, headers=headers, allow_redirects=not self._access_headers, **kwargs
+            method, url, headers=headers, allow_redirects=not pin_origin, **kwargs
         ) as response:
-            if self._access_headers and 300 <= response.status < 400:
+            if pin_origin and 300 <= response.status < 400:
+                if self._access_headers:
+                    raise HomeBoxAuthenticationError(
+                        "HomeBox API redirected. Check the Cloudflare Access service token and policy."
+                    )
                 raise HomeBoxAuthenticationError(
-                    "HomeBox API redirected. Check the Cloudflare Access service token and policy."
+                    "HomeBox API redirected. Check the configured HomeBox URL."
                 )
             yield response
 
     @property
+    def uses_api_key(self) -> bool:
+        """Return whether this connection uses a static HomeBox key."""
+        return bool(self._api_key)
+
+    @property
     def is_authenticated(self) -> bool:
-        """Return if the client currently has an auth token."""
-        return self._token is not None
+        """Return whether a HomeBox credential is available for requests."""
+        return self.uses_api_key or self._token is not None
 
     @staticmethod
     def _normalize_token(token: str) -> str:
@@ -152,9 +165,10 @@ class HomeBoxApiClient:
 
     def _build_auth_headers(self) -> dict[str, str]:
         """Build authenticated headers."""
-        if self._token is None:
+        token = self._api_key or self._token
+        if token is None:
             raise HomeBoxAuthenticationError
-        return {"Authorization": f"Bearer {self._token}"}
+        return {"Authorization": f"Bearer {token}"}
 
     @staticmethod
     async def _extract_error_detail(response: ClientResponse) -> str:
@@ -268,7 +282,9 @@ class HomeBoxApiClient:
         return HomeBoxItemSummary(item_id=item_id, name=name, fields=normalized_fields)
 
     async def async_authenticate(self, username: str, password: str) -> None:
-        """Authenticate with HomeBox and store bearer token."""
+        """Authenticate with HomeBox when a session token is required."""
+        if self.uses_api_key:
+            return
         payload = {
             "username": username,
             "password": password,

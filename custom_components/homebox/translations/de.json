@@ -22,7 +22,7 @@
             "image_download_failed": "Das Bild konnte nicht von der URL heruntergeladen werden.",
             "image_not_image": "Die Bild-URL hat keinen Bild-Inhaltstyp zurückgegeben.",
             "image_too_large": "Das Bild ist zu groß (maximal 10 MB).",
-            "invalid_auth_homebox": "Anmeldung fehlgeschlagen. Bitte HomeBox-URL und Port prüfen (häufig :7745 oder Docker-Mapping :3100) und sicherstellen, dass E-Mail-Adresse und Passwort für den lokalen HomeBox-Login korrekt sind.",
+            "invalid_auth_homebox": "Anmeldung fehlgeschlagen. Prüfe die HomeBox-Anmeldedaten und gegebenenfalls den Cloudflare Access Service Token.",
             "invalid_image_url": "Die Bild-URL muss eine gültige http(s)-URL sein.",
             "link_conflict": "Verknüpfung kann nicht erstellt werden, da dieses Home Assistant-Gerät oder HomeBox-Element bereits verknüpft ist.",
             "unlink_conflict": "Verknüpfung kann nicht entfernt werden, da die ausgewählte Verknüpfung nicht mehr übereinstimmt.",
@@ -31,6 +31,7 @@
         "step": {
             "user": {
                 "data": {
+                    "api_key": "HomeBox-API-Schlüssel",
                     "cf_access_client_id": "Cloudflare Access Client ID",
                     "cf_access_client_secret": "Cloudflare Access Client Secret",
                     "area": "Raum",
@@ -39,7 +40,7 @@
                     "password": "Passwort",
                     "username": "E-Mail-Adresse"
                 },
-                "description": "Wenn die Anmeldung fehlschlägt, hat HomeBox zurückgegeben: {auth_error_detail}",
+                "description": "Verwende einen HomeBox-API-Schlüssel oder E-Mail-Adresse und Passwort. Anmeldedetails: {auth_error_detail}",
                 "data_description": {
                     "area": "Wähle einen vorhandenen Home Assistant-Raum als Vorschlag für das HomeBox-Gerät",
                     "host": "URL oder Hostname deiner HomeBox-Instanz. Häufige Ports sind 7745 (Standard) oder 3100 (häufiges Docker-Mapping), zum Beispiel: http://homebox.local:3100",
@@ -50,8 +51,11 @@
             },
             "reconfigure": {
                 "title": "Cloudflare Access aktualisieren",
-                "description": "Gib eine neue Client-ID und ein neues Client-Geheimnis ein. Lasse beide Felder leer, um Cloudflare Access für diese Verbindung zu entfernen. Anmeldedetails: {auth_error_detail}",
+                "description": "Gib einen HomeBox-API-Schlüssel oder E-Mail-Adresse und Passwort ein. Lasse diese Felder leer, um die gespeicherten HomeBox-Anmeldedaten beizubehalten. Gib beide Cloudflare Access-Felder ein, falls erforderlich. Anmeldedetails: {auth_error_detail}",
                 "data": {
+                    "api_key": "HomeBox-API-Schlüssel",
+                    "username": "E-Mail-Adresse",
+                    "password": "HomeBox-Passwort",
                     "cf_access_client_id": "Cloudflare Access Client ID",
                     "cf_access_client_secret": "Cloudflare Access Client Secret"
                 }
